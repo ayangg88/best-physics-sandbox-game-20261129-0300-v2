@@ -1,159 +1,84 @@
-// Tumbleworks — physics sandbox entrypoint.
+// EMBERYARD hand-in: copies game/ and screenshots/ from this repository into
+// the output directory and writes output/dossier.json with buildDossier from
+// vendor/makefun-game.ts.
 //
-// This script stages the finished game into the grading output folder and
-// then asks the vendor helper to assemble the submission dossier from what
-// was staged. It is deliberately small: gather, copy, check, dossier, done.
+// Node 22+, standard library only, no build step, no install. The repository
+// root is derived from import.meta.url: the grader runs this program in a
+// fresh container with a read-only repo mount and cwd=/, so process.cwd()
+// must never be used to locate the repository. Outside the grader, the env
+// var MAKEFUN_OUTPUT_DIR stands in for /output (default /output).
 //
-// Run from the repository root, e.g. `node main.ts`. The destination is
-// /output unless MAKEFUN_OUTPUT_DIR points somewhere else (handy for a
-// local dry run, where it stands in for /output).
+// The copy is deterministic: directory entries are copied in code-unit path
+// order, so two runs write byte-identical output. buildDossier runs against
+// the copied output directory, so dossier.json is byte for byte what the
+// gate rebuilds from the same files.
 
-import { buildDossier } from "./vendor/makefun-game.ts";
-import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
-import { join, resolve } from "node:path";
+import { copyFileSync, lstatSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { buildDossier } from './vendor/makefun-game.ts';
 
-// ---------------------------------------------------------------------------
-// Small helpers
-// ---------------------------------------------------------------------------
+// The repository root: the directory holding this file, wherever the
+// process was started from and however the repo is mounted.
+const repoRoot: string = dirname(fileURLToPath(import.meta.url));
 
-function die(message: string): never {
-  console.error(`[main] FATAL: ${message}`);
-  process.exit(1);
+// The output directory: /output under the grader, MAKEFUN_OUTPUT_DIR outside it.
+const outputDir: string = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+
+// The gate's caps for this bounty (RULES.txt: game/ at most 993 entries and
+// 48 MiB, paths at most 1000 bytes; screenshots at most 4, each at most
+// 256 KiB; the dossier text at most 163840 bytes).
+const CAPS = {
+  text_max_bytes: 163840,
+  screenshots: { max: 4, max_bytes: 262144 },
+  game_max_files: 993,
+  game_max_bytes: 50331648,
+  game_path_max_bytes: 1000,
+};
+
+/** Code-unit order, the same on every machine (localeCompare is not). */
+function byCodeUnit(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
 }
 
-function countFilesIn(dir: string): number {
-  // Counts regular files directly inside `dir` (no recursion: screenshots
-  // live flat in their folder). Missing folder means zero, not an exception.
-  if (!existsSync(dir)) {
-    return 0;
-  }
-  let total = 0;
-  for (const name of readdirSync(dir)) {
-    const full = join(dir, name);
-    if (statSync(full).isFile()) {
-      total += 1;
-    }
-  }
-  return total;
-}
-
-type CopyTally = { files: number; bytes: number };
-
-// Walks `from` depth-first, visiting entries in sorted order so the copy is
-// deterministic, and mirrors every file byte-for-byte into `to`. Folders are
-// recreated as needed; nothing is transformed along the way.
-function mirrorTree(from: string, to: string, tally: CopyTally): void {
-  mkdirSync(to, { recursive: true });
-  const entries = readdirSync(from).sort();
-  for (const name of entries) {
-    const src = join(from, name);
-    const dst = join(to, name);
-    const info = statSync(src);
-    if (info.isDirectory()) {
-      mirrorTree(src, dst, tally);
-    } else if (info.isFile()) {
+/**
+ * Copy a directory tree in sorted order. Directories are created before
+ * their contents, entries are visited in code-unit name order, and anything
+ * that is not a plain file or directory (a symlink, a socket) is refused:
+ * game/ and screenshots/ hold plain files and directories only.
+ */
+function copyTreeSorted(srcDir: string, dstDir: string): void {
+  mkdirSync(dstDir, { recursive: true });
+  const entries = readdirSync(srcDir, { withFileTypes: true }).sort((a, b) => byCodeUnit(a.name, b.name));
+  for (const entry of entries) {
+    const src = join(srcDir, entry.name);
+    const dst = join(dstDir, entry.name);
+    const st = lstatSync(src);
+    if (st.isDirectory()) {
+      copyTreeSorted(src, dst);
+    } else if (st.isFile()) {
       copyFileSync(src, dst);
-      tally.files += 1;
-      tally.bytes += info.size;
+    } else {
+      throw new Error(`copyTreeSorted: ${src}: not a plain file or directory`);
     }
-    // Anything else (symlinks, sockets, ...) is skipped on purpose: the
-    // game ships as plain files only, and a stray special file should not
-    // silently ride into the submission.
   }
 }
 
-// ---------------------------------------------------------------------------
-// Main flow
-// ---------------------------------------------------------------------------
+function main(): void {
+  mkdirSync(outputDir, { recursive: true });
 
-async function run(): Promise<void> {
-  const repoRoot = process.cwd();
-  const outDir = process.env.MAKEFUN_OUTPUT_DIR
-    ? resolve(process.env.MAKEFUN_OUTPUT_DIR)
-    : "/output";
+  // Start from a clean output: a previous run's game/, screenshots/ or
+  // dossier.json must not leak into this one. Only these three known paths
+  // inside the output directory are removed, never the directory itself.
+  rmSync(join(outputDir, 'game'), { recursive: true, force: true });
+  rmSync(join(outputDir, 'screenshots'), { recursive: true, force: true });
+  rmSync(join(outputDir, 'dossier.json'), { force: true });
 
-  const gameDir = join(repoRoot, "game");
-  const shotsDir = join(repoRoot, "screenshots");
+  copyTreeSorted(join(repoRoot, 'game'), join(outputDir, 'game'));
+  copyTreeSorted(join(repoRoot, 'screenshots'), join(outputDir, 'screenshots'));
 
-  // Guard rails first: a submission without a playable entry page, or
-  // without enough screenshots to show it off, is not worth staging.
-  if (!existsSync(join(gameDir, "index.html"))) {
-    die("game/index.html is missing — nothing playable to submit.");
-  }
-  const shotCount = countFilesIn(shotsDir);
-  if (shotCount < 3) {
-    die(
-      `only ${shotCount} screenshot(s) found in screenshots/ — at least 3 are required.`,
-    );
-  }
-  console.log(`[main] found ${shotCount} screenshot(s); staging into ${outDir}`);
-
-  // Stage the payload.
-  mkdirSync(outDir, { recursive: true });
-  const tally: CopyTally = { files: 0, bytes: 0 };
-  mirrorTree(gameDir, join(outDir, "game"), tally);
-  mirrorTree(shotsDir, join(outDir, "screenshots"), tally);
-  console.log(
-    `[main] copied ${tally.files} file(s), ${tally.bytes} byte(s) into ${outDir}`,
-  );
-
-  // Let the vendor helper build the dossier from the staged output. It
-  // hands the dossier back as raw bytes (a Uint8Array of JSON text) rather
-  // than writing a file, so this entrypoint writes dossier.json itself.
-  // A plain string return is accepted too, for safety; anything else is
-  // logged and treated as "already written by the helper".
-  const dossierResult: unknown = await buildDossier(outDir, {
-    text_max_bytes: 400000,
-    screenshots: { max: 4, max_bytes: 262144 },
-    game_max_files: 993,
-    game_max_bytes: 48 * 1024 * 1024,
-    game_path_max_bytes: 1000,
-  });
-
-  const dossierPath = join(outDir, "dossier.json");
-  if (typeof dossierResult === "string") {
-    writeFileSync(dossierPath, dossierResult, "utf8");
-    console.log(
-      `[main] dossier built: ${dossierResult.length} char(s), wrote ${dossierPath}`,
-    );
-  } else if (dossierResult instanceof Uint8Array) {
-    writeFileSync(dossierPath, dossierResult);
-    console.log(
-      `[main] dossier built: ${dossierResult.byteLength} byte(s), wrote ${dossierPath}`,
-    );
-  } else {
-    console.log(`[main] dossier built: ${JSON.stringify(dossierResult)}`);
-  }
-
-  // Prove the file reads back cleanly as JSON before declaring success.
-  let dossierRaw: string;
-  try {
-    dossierRaw = readFileSync(dossierPath, "utf8");
-    JSON.parse(dossierRaw);
-  } catch (error) {
-    die(
-      `dossier.json did not parse back as JSON: ${
-        error instanceof Error ? error.message : String(error)
-      }`,
-    );
-  }
-  const dossierBytes = Buffer.byteLength(dossierRaw, "utf8");
-  console.log(`[main] dossier.json verified: parses OK, ${dossierBytes} byte(s)`);
-
-  // One-line summary for the build log.
-  console.log(
-    `[main] SUMMARY files=${tally.files} bytes=${tally.bytes} dossier_bytes=${dossierBytes} out=${outDir}`,
-  );
+  const dossier: Uint8Array = buildDossier(outputDir, CAPS);
+  writeFileSync(join(outputDir, 'dossier.json'), dossier);
 }
 
-run().catch((error: unknown) => {
-  die(error instanceof Error ? error.message : String(error));
-});
+main();
