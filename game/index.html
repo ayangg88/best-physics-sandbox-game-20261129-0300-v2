@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EMBERYARD — Dusk Demolition Sandbox</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; overflow: hidden; background: #14132a; }
+  body { font-family: "Trebuchet MS", "Segoe UI", Verdana, sans-serif; color: #ffe9c4; }
+  #app { display: flex; flex-direction: column; height: 100vh; width: 100vw; }
+  /* ---- top bar ---- */
+  #topbar {
+    flex: 0 0 auto; display: flex; align-items: center; gap: 14px;
+    padding: 6px 12px; background: linear-gradient(90deg, #1d1a3d, #3a1f3f 55%, #572a1e);
+    border-bottom: 2px solid #ffb34755; z-index: 5;
+  }
+  #logo { font-size: 20px; font-weight: 900; letter-spacing: 2px; color: #ffd27a;
+    text-shadow: 0 0 14px #ff8c2e88, 0 2px 0 #00000088; white-space: nowrap; }
+  #logo small { display: block; font-size: 9px; letter-spacing: 3px; color: #ff9a5c; font-weight: 700; }
+  .stat { text-align: center; line-height: 1.05; min-width: 86px; }
+  .stat .lbl { font-size: 9px; letter-spacing: 2px; color: #ffb37a; font-weight: 700; }
+  .stat .val { font-size: 20px; font-weight: 900; color: #fff3d6; text-shadow: 0 0 10px #ffb34766; }
+  #chaosWrap { flex: 0 0 150px; }
+  #chaosBar { height: 12px; border-radius: 6px; background: #00000088; border: 1px solid #ffb34766; overflow: hidden; }
+  #chaosFill { height: 100%; width: 0%; background: linear-gradient(90deg, #ffd23e, #ff7b2e, #ff2e4d); transition: width .2s; }
+  #chaosLbl { font-size: 9px; letter-spacing: 2px; color: #ffb37a; font-weight: 700; margin-bottom: 2px; }
+  #presetBar { display: flex; gap: 6px; margin-left: auto; flex-wrap: wrap; justify-content: flex-end; }
+  .pbtn {
+    font: inherit; font-size: 11px; font-weight: 800; color: #ffe9c4; cursor: pointer;
+    background: #ffffff14; border: 1px solid #ffb34766; border-radius: 8px; padding: 6px 9px;
+  }
+  .pbtn:hover, .pbtn.active { background: #ffb347; color: #2a1503; border-color: #ffd27a; }
+  /* ---- control strip ---- */
+  #controls {
+    flex: 0 0 auto; display: flex; align-items: center; gap: 12px; padding: 4px 12px;
+    background: #191736; border-bottom: 1px solid #ffffff22; font-size: 11px; z-index: 5;
+  }
+  #controls label { display: flex; align-items: center; gap: 5px; color: #ffcf9a; font-weight: 700; white-space: nowrap; }
+  #controls input[type=range] { width: 90px; accent-color: #ff9a3c; }
+  .cbtn {
+    font: inherit; font-size: 11px; font-weight: 800; color: #ffe9c4; cursor: pointer;
+    background: #ffffff10; border: 1px solid #ffffff33; border-radius: 7px; padding: 4px 9px; white-space: nowrap;
+  }
+  .cbtn:hover { background: #ffffff2a; }
+  .cbtn.on { background: #ff7b2e; color: #fff; border-color: #ffd27a; }
+  .cbtn.danger { background: #a31e32; border-color: #ff5c73; }
+  /* ---- canvas stage ---- */
+  #stage { flex: 1 1 auto; position: relative; min-height: 0; background: #14132a; }
+  #cv { display: block; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }
+  #hint {
+    position: absolute; left: 10px; top: 8px; font-size: 11px; color: #ffe9c4cc;
+    background: #00000055; padding: 4px 8px; border-radius: 6px; pointer-events: none;
+  }
+  #toast {
+    position: absolute; left: 50%; top: 12px; transform: translateX(-50%);
+    font-size: 15px; font-weight: 900; color: #fff; background: #00000088;
+    padding: 6px 14px; border-radius: 10px; border: 1px solid #ffb34788;
+    opacity: 0; transition: opacity .25s; pointer-events: none; text-shadow: 0 2px 4px #000;
+  }
+  /* ---- bottom toolbar ---- */
+  #toolbar {
+    flex: 0 0 auto; display: flex; gap: 6px; align-items: stretch; padding: 7px 10px;
+    background: linear-gradient(180deg, #241d33, #171226); border-top: 2px solid #ffb34755; z-index: 5;
+  }
+  .tool {
+    flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 1px; padding: 5px 2px 4px; cursor: pointer; border-radius: 9px; color: #ffe9c4;
+    background: #ffffff0d; border: 1px solid #ffffff22; font: inherit;
+  }
+  .tool .ic { font-size: 19px; line-height: 1; filter: drop-shadow(0 2px 2px #0008); }
+  .tool .nm { font-size: 10px; font-weight: 800; letter-spacing: .3px; white-space: nowrap; }
+  .tool .key { font-size: 8px; color: #ffb37a; }
+  .tool:hover { background: #ffffff22; }
+  .tool.active { background: #ffb347; color: #2a1503; border-color: #ffe1a1; }
+  .tool.active .key { color: #7a3c00; }
+  #footer { flex: 0 0 auto; text-align: center; font-size: 9px; color: #ffffff55; padding: 2px; background: #171226; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header id="topbar">
+    <div id="logo">EMBERYARD<small>DUSK DEMOLITION SANDBOX</small></div>
+    <div class="stat"><div class="lbl">DEMOLITION SCORE</div><div class="val" id="scoreVal">0</div></div>
+    <div class="stat"><div class="lbl">PARTS SMASHED</div><div class="val" id="smashedVal">0</div></div>
+    <div id="chaosWrap"><div id="chaosLbl">CHAOS &#9733; <span id="chaosVal">0%</span></div><div id="chaosBar"><div id="chaosFill"></div></div></div>
+    <nav id="presetBar" aria-label="Presets"></nav>
+  </header>
+  <div id="controls">
+    <label>Gravity <input id="gravSlider" type="range" min="20" max="220" value="100"><span id="gravVal">1.0&times;</span></label>
+    <label>Wind <input id="windSlider" type="range" min="-100" max="100" value="0"><span id="windVal">0</span></label>
+    <button class="cbtn" id="slowBtn" title="Slow motion">&#9200; Slow-Mo</button>
+    <button class="cbtn" id="pauseBtn" title="Pause">&#10074;&#10074; Pause</button>
+    <button class="cbtn" id="shakeBtn" title="Shake the yard">&#128378; Shake</button>
+    <button class="cbtn" id="undoBtn" title="Undo last spawn">&#8617; Undo</button>
+    <button class="cbtn danger" id="clearBtn" title="Clear everything">&#128465; Clear</button>
+    <span id="statusLine" style="margin-left:auto;color:#ffcf9a"></span>
+  </div>
+  <div id="stage">
+    <canvas id="cv"></canvas>
+    <div id="hint">Drag to place &amp; throw &middot; Grab tool drags parts &middot; Click Wreck Ball to swing the crane &middot; Keys 1&ndash;9,0,-,= switch tools &middot; Space pauses</div>
+    <div id="toast"></div>
+  </div>
+  <footer id="toolbar" aria-label="Tools"></footer>
+  <div id="footer">EMBERYARD &middot; an original dusk-yard physics sandbox &middot; all art, names and sounds made for this game &middot; deterministic seeded physics</div>
+</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
